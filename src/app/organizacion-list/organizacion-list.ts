@@ -1,24 +1,26 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, OnInit, signal, ChangeDetectorRef } from '@angular/core';
+import { SlicePipe } from '@angular/common';
 import { OrganizacionService } from '../services/organizacion.service';
 import { Organizacion } from '../models/organizacion.model';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators, FormControl } from '@angular/forms';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog';
+import { ManageUsersDialog } from '../manage-users-dialog/manage-users-dialog';
+import { MatIconModule } from '@angular/material/icon';
 
 
 @Component({
   selector: 'app-organizacion-list',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, MatDialogModule],
+  imports: [SlicePipe, ReactiveFormsModule, MatDialogModule, MatIconModule],
   templateUrl: './organizacion-list.html',
   styleUrls: ['./organizacion-list.css'],
 })
 export class OrganizacionList implements OnInit {
-  organizaciones: Organizacion[] = [];
-  organizacionesFiltradas: Organizacion[] = [];
+  organizaciones = signal<Organizacion[]>([]);
+  organizacionesFiltradas = signal<Organizacion[]>([]);
   searchControl = new FormControl('');
-  loading = true;
+  loading = signal(true);
   errorMsg = '';
   mostrarForm = false;
   organizacionForm!: FormGroup;
@@ -27,8 +29,13 @@ export class OrganizacionList implements OnInit {
   expanded: { [key: string]: boolean } = {};
   limite = 10;
   mostrarTodasOrganizaciones = false;
-  
-  constructor(private api: OrganizacionService, private fb: FormBuilder, private cdr: ChangeDetectorRef, private dialog: MatDialog) {
+
+  constructor(
+    private api: OrganizacionService, 
+    private fb: FormBuilder, 
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
+  ) {
     this.organizacionForm = this.fb.group({
       nombre: ['', Validators.required],
     });
@@ -38,33 +45,35 @@ export class OrganizacionList implements OnInit {
 
   //Función: leer
   ngOnInit(): void {
-    this.load();
+    // Usamos setTimeout para evitar NG0100 en la carga inicial
+    setTimeout(() => this.load(), 0);
 
     this.searchControl.valueChanges.subscribe(value => {
       const term = value?.toLowerCase() ?? '';
-  
-      this.organizacionesFiltradas = this.organizaciones.filter(org =>
-        org.name.toLowerCase().includes(term)
+
+      this.organizacionesFiltradas.set(
+        this.organizaciones().filter(org =>
+          org.name.toLowerCase().includes(term)
+        )
       );
     });
-    
   }
 
   load(): void {
-    this.loading = true;
+    this.loading.set(true);
     this.errorMsg = '';
-    this.cdr.detectChanges();
 
     this.api.getOrganizaciones().subscribe({
       next: (res) => {
-        this.organizaciones = res;
-        this.organizacionesFiltradas = [...this.organizaciones];
-        this.loading = false;
+        this.organizaciones.set(res);
+        this.organizacionesFiltradas.set([...res]);
+        this.loading.set(false);
+        // Forzamos detección extra por si la hidratación bloquea el signal update inicial
         this.cdr.detectChanges();
       },
-      error: () => {
-        this.errorMsg = 'No se han podido cargar las organizaciones.';
-        this.loading = false;
+      error: (err) => {
+        this.errorMsg = 'Error al cargar las organizaciones';
+        this.loading.set(false);
         this.cdr.detectChanges();
       },
     });
@@ -77,19 +86,20 @@ export class OrganizacionList implements OnInit {
 
   //Función: mostrar formulario
   mostrarFormulario(): void {
-  this.mostrarForm = true;
+    this.mostrarForm = true;
   }
 
   //Función: mostrar más organizaciones
   mostrarMas(): void {
-  this.mostrarTodasOrganizaciones = true;
-  } 
+    this.mostrarTodasOrganizaciones = true;
+  }
 
   get organizacionesVisibles(): Organizacion[] {
+    const filtradas = this.organizacionesFiltradas();
     if (this.mostrarTodasOrganizaciones) {
-      return this.organizacionesFiltradas;
+      return filtradas;
     }
-    return this.organizacionesFiltradas.slice(0, this.limite);
+    return filtradas.slice(0, this.limite);
   }
 
   //Función: editar organización
@@ -105,13 +115,11 @@ export class OrganizacionList implements OnInit {
 
   //Función: guardar organización (crear o actualizar)
   guardar(): void {
-
     if (this.organizacionForm.invalid) return;
 
     const nombre = this.organizacionForm.value.nombre;
 
     if (this.editando && this.organizacionEditId) {
-
       // UPDATE
       this.api.updateOrganizacion(this.organizacionEditId, nombre)
         .subscribe({
@@ -125,7 +133,6 @@ export class OrganizacionList implements OnInit {
         });
 
     } else {
-
       // CREATE
       this.api.createOrganizacion(nombre)
         .subscribe({
@@ -153,23 +160,6 @@ export class OrganizacionList implements OnInit {
     this.organizacionForm.reset();
   }
 
-  //Update: editar nombre de la organización
-  editOrganizacion(org: Organizacion) {
-
-    const nuevoNombre = prompt('Nuevo nombre:', org.name);
-
-    if (nuevoNombre && nuevoNombre.trim() !== '') {
-
-      this.api.updateOrganizacion(org._id, nuevoNombre)
-        .subscribe(() => {
-
-          // actualizar vista sin recargar
-          org.name = nuevoNombre;
-
-        });
-    }
-  }
-
   //Función: confirmar eliminación
   confirmDelete(id: string, name?: string) {
     const dialogRef = this.dialog.open(ConfirmDialogComponent, {
@@ -183,10 +173,25 @@ export class OrganizacionList implements OnInit {
     });
   }
 
+  //Función: abrir gestión de usuarios
+  openManageUsers(org: Organizacion): void {
+    const dialogRef = this.dialog.open(ManageUsersDialog, {
+      width: '600px',
+      data: org
+    });
+
+    dialogRef.afterClosed().subscribe(result => {
+      if (result) {
+        // Recarregar amb timeout de seguretat
+        setTimeout(() => this.load(), 0);
+      }
+    });
+  }
+
   //Función: eliminar organización
   delete(id: string): void {
     this.errorMsg = '';
-    this.loading = true;
+    this.loading.set(true);
 
     this.api.deleteOrganizacion(id).subscribe({
       next: () => {
@@ -194,7 +199,7 @@ export class OrganizacionList implements OnInit {
       },
       error: () => {
         this.errorMsg = 'Error delete';
-        this.loading = false;
+        this.loading.set(false);
       }
     });
   }

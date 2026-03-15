@@ -1,0 +1,57 @@
+<h2 mat-dialog-title>Gestionar Usuaris: {{ org.name }}</h2>
+
+<mat-dialog-content class="dialog-content">
+  
+  @if (loading) {
+    <div class="loading-overlay">Carrant...</div>
+  }
+
+  <!-- Secció d'usuaris actuals -->
+  <section class="section">
+    <h3>Usuaris vinculats</h3>
+    @if (usersInOrg.length > 0) {
+      <mat-list>
+        @for (user of usersInOrg; track user._id) {
+          <mat-list-item>
+            <mat-icon matListItemIcon>person</mat-icon>
+            <div matListItemTitle>{{ user.name }}</div>
+            <div matListItemLine>{{ user.email }}</div>
+            <button mat-icon-button matListItemMeta color="warn" (click)="removeUser(user)" [disabled]="loading">
+              <mat-icon>person_remove</mat-icon>
+            </button>
+          </mat-list-item>
+        }
+      </mat-list>
+    } @else {
+      <p class="empty-msg">No hi ha usuaris en aquesta organització.</p>
+    }
+  </section>
+
+  <hr />
+
+  <!-- Secció per afegir usuaris -->
+  <section class="section">
+    <h3>Afegir usuari</h3>
+    <div class="add-user-row">
+      <mat-form-field appearance="outline">
+        <mat-label>Selecciona un usuari</mat-label>
+        <mat-select [(ngModel)]="selectedUserToAdd">
+          @for (user of availableUsers; track user._id) {
+            <mat-option [value]="user._id">
+              {{ user.name }} ({{ user.email }})
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <button mat-raised-button color="primary" (click)="addUser()" [disabled]="!selectedUserToAdd || loading">
+        <mat-icon>add</mat-icon> Afegir
+      </button>
+    </div>
+  </section>
+
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button (click)="close()">Tancar</button>
+</mat-dialog-actions>

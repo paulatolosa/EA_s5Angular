@@ -114,7 +114,6 @@ loadOrganizaciones(): void {
   this.api.getOrganizaciones().subscribe({
     next: (res) => {
       this.organizaciones = res;
-      console.log('Organizaciones:', this.organizaciones);
     },
     error: (err) => console.error(err)
   });
